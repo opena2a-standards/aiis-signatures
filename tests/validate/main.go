@@ -236,7 +236,11 @@ func run(root string, writeCrosswalk bool, out io.Writer) int {
 				}
 			}
 		}
-		r.check(1, fmt.Sprintf("schema 0.2 (%d signatures)", len(sigs)), errs)
+		byStatus := map[string]int{}
+		for _, s := range sigs {
+			byStatus[s.sig.Status]++
+		}
+		r.check(1, fmt.Sprintf("schema 0.2 (%d signatures: %d active, %d draft)", len(sigs), byStatus["active"], byStatus["draft"]), errs)
 	}
 
 	// Check 2: id grammar re-checked in code, and id uniqueness.

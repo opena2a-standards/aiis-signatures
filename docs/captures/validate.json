@@ -1,20 +1,19 @@
 {
   "command": "go run -mod=vendor .",
   "directory": "tests/validate",
-  "version": "v0.4.0-10-g36e9266",
-  "commit": "36e92660923aff1849178852ec4222f01fdb6014",
+  "version": "10aa57d",
+  "commit": "10aa57da6b67face6b78e223315d5488981d02f2",
   "changedSinceCommit": [
     "CHANGELOG.md",
+    "docs/schema.md",
     "docs/use-cases.md",
     "docs/validating.md",
-    "tests/validate/advisory.go",
-    "tests/validate/advisory_test.go",
     "tests/validate/main.go",
     "tests/validate/main_test.go"
   ],
   "uncommitted": [],
   "fixture": "signatures/, tests/fixtures/, schema/, retired-ids.yaml, crosswalks/ and vendor/ of this repository at the recorded commit, with the changedSinceCommit and uncommitted paths as they were when the capture ran",
-  "date": "2026-11-01T05:55:31Z",
+  "date": "2026-12-23T10:11:12Z",
   "exitCode": 0,
   "output": "docs/captures/validate.txt",
   "excerpt": [
