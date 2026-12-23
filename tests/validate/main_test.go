@@ -122,6 +122,23 @@ func TestSchemaExtensions(t *testing.T) {
 	}
 }
 
+// The schema admits exactly the regex flags the reference matcher compiles.
+func TestSchemaRegexFlags(t *testing.T) {
+	sch := schemaForTest(t)
+	base := mustLoad(t, "signatures/attr/AIIS-ATTR-IGNORE-INST-01.yaml")
+	for flags, want := range map[string]bool{"i": true, "m": true, "s": true, "U": true, "imsU": true, "x": false, "ix": false} {
+		doc := clone(t, base)
+		doc["match"] = map[string]any{"type": "regex", "pattern": "a", "flags": flags}
+		if err := sch.Validate(doc); (err == nil) != want {
+			t.Errorf("flags %q: schema accepted = %v, want %v (%v)", flags, err == nil, want, err)
+		}
+		_, err := compileMatch(MatchSpec{Type: "regex", Pattern: "a", Flags: flags})
+		if (err == nil) != want {
+			t.Errorf("flags %q: matcher compiled = %v, want %v (%v)", flags, err == nil, want, err)
+		}
+	}
+}
+
 // The four match types behave as specified.
 func TestMatchers(t *testing.T) {
 	tag := func(cps ...rune) string { return string(cps) }
