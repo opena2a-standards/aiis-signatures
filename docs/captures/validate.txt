@@ -1,4 +1,4 @@
-ok   check  1 schema 0.2 (18 signatures)
+ok   check  1 schema 0.2 (18 signatures: 10 active, 8 draft)
 ok   check  2 id grammar
 ok   check  3 family registry and layout
 ok   check  4 technique ids resolve in the matrix snapshot

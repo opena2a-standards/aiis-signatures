@@ -56,7 +56,7 @@ What you can do today: run the validator and read its schema, fixture and matche
 ```
 
 ```
-ok   check  1 schema 0.2 (18 signatures)
+ok   check  1 schema 0.2 (18 signatures: 10 active, 8 draft)
 ok   check  9 fixtures present with at least three cases each way
 ok   check 10 fixture cases agree with the matcher
 14 of 14 checks reported, 0 failure(s), 13 warning(s)
@@ -98,7 +98,7 @@ status: active
 WARNING AIIS-ATTR-IGNORE-INST-01 is active without provenance.source
 ```
 
-Where it stops today: `provenance.source` and `provenance.first_seen` are optional, so an active signature can carry an evidence tier with no cited source; the validator prints a warning for each such gap, as it does here.
+Where it stops today: `provenance.source` and `provenance.first_seen` are optional, so an active signature can carry an evidence tier with no cited source; the validator prints a warning for each such gap, as it does here, and the README lists the field as `not recorded` ([Signature status and provenance](../README.md#signature-status-and-provenance)).
 
 Out of scope: a match is evidence that the payload is in the document, not that an agent read it or acted on it ([`README.md:34-36`](../README.md#scope)).
 

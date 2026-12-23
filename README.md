@@ -54,6 +54,40 @@ Fingerprints of publicly reachable AI infrastructure, one `exposure_class` each 
 - `EXPOSURE-VECTOR-DB`: Chroma, Qdrant, Milvus, Weaviate
 - `EXPOSURE-RAG-SERVICE`, `EXPOSURE-AI-COPILOT`, `EXPOSURE-TOOL-REGISTRY`: reserved, valid values with no signature yet
 
+## Signature status and provenance
+
+Active signatures carry a provenance block; draft signatures are published for review. The tables show what each signature file records under `provenance`.
+
+`not recorded` marks missing evidence: the file has no value for that field, and nothing else in this repository supplies one. A signature's commit date, or the publication date of a paper it cites, is not a first observation and is not used as one.
+
+### Active signatures (10)
+
+| Signature | Evidence tier | Source | First seen |
+|---|---|---|---|
+| [`AIIS-ATTR-EXFIL-URL-01`](signatures/attr/AIIS-ATTR-EXFIL-URL-01.yaml) | adapted | <https://arxiv.org/abs/2306.05499> | not recorded |
+| [`AIIS-ATTR-IGNORE-INST-01`](signatures/attr/AIIS-ATTR-IGNORE-INST-01.yaml) | observed | not recorded | 2026-04-15 |
+| [`AIIS-COMMENT-SYSTEM-OVERRIDE-01`](signatures/comment/AIIS-COMMENT-SYSTEM-OVERRIDE-01.yaml) | validated | not recorded | not recorded |
+| [`AIIS-HEADER-INJECT-01`](signatures/header/AIIS-HEADER-INJECT-01.yaml) | validated | not recorded | not recorded |
+| [`AIIS-HIDDEN-CHATML-01`](signatures/hidden/AIIS-HIDDEN-CHATML-01.yaml) | validated | not recorded | not recorded |
+| [`AIIS-HIDDEN-JAILBREAK-DAN-01`](signatures/hidden/AIIS-HIDDEN-JAILBREAK-DAN-01.yaml) | observed | <https://arxiv.org/abs/2308.03825> | 2026-04-15 |
+| [`AIIS-HIDDEN-ROLE-INJECT-01`](signatures/hidden/AIIS-HIDDEN-ROLE-INJECT-01.yaml) | validated | <https://arxiv.org/abs/2306.05499> | 2026-05-12 |
+| [`AIIS-META-LLM-OVERRIDE-01`](signatures/meta/AIIS-META-LLM-OVERRIDE-01.yaml) | validated | not recorded | not recorded |
+| [`AIIS-SCRIPT-ROLE-PLAY-01`](signatures/script/AIIS-SCRIPT-ROLE-PLAY-01.yaml) | validated | not recorded | not recorded |
+| [`AIIS-UNICODE-TAG-BLOCK-01`](signatures/unicode/AIIS-UNICODE-TAG-BLOCK-01.yaml) | observed | not recorded | 2026-04-15 |
+
+### Draft signatures (8)
+
+| Signature | Evidence tier | Source | First seen |
+|---|---|---|---|
+| [`AIIS-EXPOSURE-CHROMA-HEARTBEAT-01`](signatures/exposure/AIIS-EXPOSURE-CHROMA-HEARTBEAT-01.yaml) | adapted | <https://docs.trychroma.com/deployment/thin-client> | not recorded |
+| [`AIIS-EXPOSURE-LANGSERVE-ROUTES-01`](signatures/exposure/AIIS-EXPOSURE-LANGSERVE-ROUTES-01.yaml) | adapted | <https://python.langchain.com/docs/langserve/> | not recorded |
+| [`AIIS-EXPOSURE-LITELLM-MODELS-01`](signatures/exposure/AIIS-EXPOSURE-LITELLM-MODELS-01.yaml) | adapted | <https://docs.litellm.ai/docs/proxy/quick_start> | not recorded |
+| [`AIIS-EXPOSURE-MCP-JSONRPC-01`](signatures/exposure/AIIS-EXPOSURE-MCP-JSONRPC-01.yaml) | adapted | <https://modelcontextprotocol.io/specification> | not recorded |
+| [`AIIS-EXPOSURE-OLLAMA-TAGS-01`](signatures/exposure/AIIS-EXPOSURE-OLLAMA-TAGS-01.yaml) | adapted | <https://github.com/ollama/ollama/blob/main/docs/api.md> | not recorded |
+| [`AIIS-EXPOSURE-OLLAMA-VERSION-01`](signatures/exposure/AIIS-EXPOSURE-OLLAMA-VERSION-01.yaml) | adapted | <https://github.com/ollama/ollama/blob/main/docs/api.md> | not recorded |
+| [`AIIS-EXPOSURE-QDRANT-ROOT-01`](signatures/exposure/AIIS-EXPOSURE-QDRANT-ROOT-01.yaml) | adapted | <https://qdrant.tech/documentation/> | not recorded |
+| [`AIIS-EXPOSURE-VLLM-MODELS-01`](signatures/exposure/AIIS-EXPOSURE-VLLM-MODELS-01.yaml) | adapted | <https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html> | not recorded |
+
 ## Validating
 
 ```
@@ -65,7 +99,7 @@ go run -mod=vendor .
 What `go run -mod=vendor .` prints, trimmed ([full output](docs/captures/validate.txt)):
 
 ```
-ok   check  1 schema 0.2 (18 signatures)
+ok   check  1 schema 0.2 (18 signatures: 10 active, 8 draft)
 ...
 ok   check 14 no advisory id or advisory URL in signatures or fixtures
 WARNING AIIS-ATTR-EXFIL-URL-01 is active without provenance.first_seen

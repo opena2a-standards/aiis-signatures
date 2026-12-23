@@ -47,7 +47,7 @@ Fields common to both categories:
 | `related_technique_ids` | no | further techniques the same payload evidences; never repeats the primary |
 | `surface_types` | yes | where the document came from; schema 0.2 adds `tool_description`, `tool_result`, `tool_error`, `governance_file`, `memory_entry`, `skill_frontmatter` |
 | `match` | yes | `regex`, `substring`, `unicode_range` or `composite` (`all_of` and `any_of`, recursive) |
-| `provenance` | when active | `evidence_tier` (`observed`, `validated`, `adapted`), optional `source` and `first_seen` |
+| `provenance` | when active | `evidence_tier` (`observed`, `validated`, `adapted`), optional `source` and `first_seen`; leave out what is not known, and list it as `not recorded` in the README |
 | `hma_check_ids` | no | the HackMyAgent check from its own taxonomy that detects the same payload family on local agent files; empty where none exists |
 | `cwe_ids`, `false_positive_notes`, `excluded_domains`, `references` | no | as before |
 

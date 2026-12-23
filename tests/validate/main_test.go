@@ -426,6 +426,98 @@ func TestCaptureTextSaysBranchCommitsAreNotReachableFromMain(t *testing.T) {
 	}
 }
 
+// notRecorded is how the README labels a provenance field a signature lacks.
+const notRecorded = "not recorded"
+
+// provenanceTables renders the README's two tables, active signatures and
+// draft signatures, from the signature files. An absent evidence tier, source
+// or first_seen is labelled, never left blank.
+func provenanceTables(sigs []loadedSignature) string {
+	orLabel := func(v, format string) string {
+		if v == "" {
+			return notRecorded
+		}
+		return fmt.Sprintf(format, v)
+	}
+	var tables []string
+	for _, status := range []struct{ value, title string }{{"active", "Active"}, {"draft", "Draft"}} {
+		var rows []string
+		for _, s := range sigs {
+			if s.sig.Status != status.value {
+				continue
+			}
+			var p Provenance
+			if s.sig.Provenance != nil {
+				p = *s.sig.Provenance
+			}
+			rows = append(rows, fmt.Sprintf("| [`%s`](%s) | %s | %s | %s |\n", s.sig.ID, s.path,
+				orLabel(p.EvidenceTier, "%s"), orLabel(p.Source, "<%s>"), orLabel(p.FirstSeen, "%s")))
+		}
+		tables = append(tables, fmt.Sprintf("### %s signatures (%d)\n\n| Signature | Evidence tier | Source | First seen |\n|---|---|---|---|\n%s",
+			status.title, len(rows), strings.Join(rows, "")))
+	}
+	return strings.Join(tables, "\n")
+}
+
+// A signature without a source or first_seen gets the label in its row, and
+// active and draft signatures are never listed together.
+func TestProvenanceTablesLabelMissingEvidence(t *testing.T) {
+	sigs := []loadedSignature{
+		{path: "a.yaml", sig: Signature{ID: "A", Status: "active", Provenance: &Provenance{EvidenceTier: "validated"}}},
+		{path: "b.yaml", sig: Signature{ID: "B", Status: "draft", Provenance: &Provenance{EvidenceTier: "adapted", Source: "https://example.com/b", FirstSeen: "2020-01-02"}}},
+		{path: "c.yaml", sig: Signature{ID: "C", Status: "draft"}},
+	}
+	want := `### Active signatures (1)
+
+| Signature | Evidence tier | Source | First seen |
+|---|---|---|---|
+| [` + "`A`" + `](a.yaml) | validated | not recorded | not recorded |
+
+### Draft signatures (2)
+
+| Signature | Evidence tier | Source | First seen |
+|---|---|---|---|
+| [` + "`B`" + `](b.yaml) | adapted | <https://example.com/b> | 2020-01-02 |
+| [` + "`C`" + `](c.yaml) | not recorded | not recorded | not recorded |
+`
+	if got := provenanceTables(sigs); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// The README lists every signature by status with the provenance its file
+// records, and the validator's first line counts the two statuses apart.
+func TestReadmeStatesStatusAndProvenance(t *testing.T) {
+	sigs, errs := loadSignatures(repoRoot)
+	if len(errs) > 0 {
+		t.Fatalf("load signatures: %v", errs)
+	}
+	b, err := os.ReadFile(filepath.Join(repoRoot, "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, found := strings.Cut(string(b), "\n## Signature status and provenance\n")
+	if !found {
+		t.Fatal(`README has no "## Signature status and provenance" section`)
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	want := provenanceTables(sigs)
+	if _, got, _ := strings.Cut(section, "\n### "); "### "+got != want {
+		t.Errorf("the README's provenance tables differ from the signature files; want:\n%s", want)
+	}
+
+	count := map[string]int{}
+	for _, s := range sigs {
+		count[s.sig.Status]++
+	}
+	var out bytes.Buffer
+	run(repoRoot, false, &out)
+	line := fmt.Sprintf("schema 0.2 (%d signatures: %d active, %d draft)\n", len(sigs), count["active"], count["draft"])
+	if !strings.Contains(out.String(), line) {
+		t.Errorf("the validator does not print %q:\n%s", line, out.String())
+	}
+}
+
 func mustLoad(t *testing.T, rel string) map[string]any {
 	t.Helper()
 	ls, err := loadSignatureFile(filepath.Join(repoRoot, filepath.FromSlash(rel)))
