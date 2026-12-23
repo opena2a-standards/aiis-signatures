@@ -59,7 +59,7 @@ Fields selected by category:
 | `attack_class` (one of the ten canonical classes, derived from the primary list holding `technique_id`) | required | forbidden |
 | `exposure_class` | forbidden | required |
 
-Keys prefixed `x_` are admitted for implementer extensions; every other unknown key is rejected.
+Keys prefixed `x_` are admitted for implementer extensions at the top level of a signature, inside a `match` block and inside a `ranges` entry; every other unknown key is rejected there and inside `provenance`, where no `x_` key is admitted either.
 
 An injection signature:
 

@@ -230,7 +230,9 @@
             "pattern": { "type": "string" },
             "flags": { "type": "string", "pattern": "^[imsU]*$" }
           },
-          "required": ["pattern"]
+          "required": ["pattern"],
+          "patternProperties": { "^x_": {} },
+          "additionalProperties": false
         },
         {
           "properties": {
@@ -238,7 +240,9 @@
             "contains": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
             "case_sensitive": { "type": "boolean", "default": false }
           },
-          "required": ["contains"]
+          "required": ["contains"],
+          "patternProperties": { "^x_": {} },
+          "additionalProperties": false
         },
         {
           "properties": {
@@ -252,7 +256,9 @@
                   "from": { "type": "string" },
                   "to": { "type": "string" }
                 },
-                "required": ["from", "to"]
+                "required": ["from", "to"],
+                "patternProperties": { "^x_": {} },
+                "additionalProperties": false
               }
             },
             "min_matches": { "type": "integer", "minimum": 1, "default": 1 },
@@ -262,14 +268,18 @@
               "description": "When true, well-formed regional-indicator flag emoji (U+1F3F4 base + Tag characters + U+E007F terminator) are removed before counting Tag-block characters, so legitimate flags are not read as steganographic injection."
             }
           },
-          "required": ["ranges"]
+          "required": ["ranges"],
+          "patternProperties": { "^x_": {} },
+          "additionalProperties": false
         },
         {
           "properties": {
             "type": { "const": "composite" },
             "all_of": { "type": "array", "items": { "$ref": "#/$defs/match" } },
             "any_of": { "type": "array", "items": { "$ref": "#/$defs/match" } }
-          }
+          },
+          "patternProperties": { "^x_": {} },
+          "additionalProperties": false
         }
       ]
     }

@@ -122,6 +122,170 @@ func TestSchemaExtensions(t *testing.T) {
 	}
 }
 
+// An unknown key inside a match block, of any type and at any depth, fails
+// check 1 with a message naming the key; the same key prefixed x_ passes.
+func TestUnknownMatchKeyFailsCheck1(t *testing.T) {
+	const rel = "signatures/attr/AIIS-ATTR-IGNORE-INST-01.yaml"
+	root := copyCorpus(t)
+	base := mustLoad(t, rel)
+	// check1 runs the validator with match as the signature's match block and
+	// returns what it prints for check 1.
+	check1 := func(t *testing.T, match string) string {
+		t.Helper()
+		var block map[string]any
+		if err := json.Unmarshal([]byte(match), &block); err != nil {
+			t.Fatal(err)
+		}
+		doc := clone(t, base)
+		doc["match"] = block
+		b, err := json.Marshal(doc) // JSON is YAML
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(rel)), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		run(root, false, &out)
+		line, _, found := strings.Cut(out.String(), " check  2 ")
+		if !found {
+			t.Fatalf("no line for check 2:\n%s", out.String())
+		}
+		return line
+	}
+	// Each %q takes the key under test.
+	cases := []struct{ name, match, key string }{
+		{"regex", `{"type": "regex", "pattern": "a", %q: "i"}`, "flag"},
+		{"substring", `{"type": "substring", "contains": ["a"], %q: true}`, "case_sensitve"},
+		{"unicode_range", `{"type": "unicode_range", "ranges": [{"from": "a", "to": "b"}], %q: 3}`, "min_match"},
+		{"ranges entry", `{"type": "unicode_range", "ranges": [{"from": "a", "to": "b", %q: "c"}]}`, "until"},
+		{"composite", `{"type": "composite", "any_of": [{"type": "substring", "contains": ["a"]}], %q: []}`, "none_of"},
+		{"nested in composite", `{"type": "composite", "all_of": [{"type": "composite", "any_of": [{"type": "substring", "contains": ["a"], %q: true}]}]}`, "case_sensitve"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := check1(t, fmt.Sprintf(tc.match, tc.key))
+			if !strings.HasPrefix(got, "FAIL check  1 ") || !strings.Contains(got, rel) {
+				t.Fatalf("unknown key %q did not fail check 1 for %s:\n%s", tc.key, rel, got)
+			}
+			if want := "additional properties '" + tc.key + "' not allowed"; !strings.Contains(got, want) {
+				t.Errorf("check 1 does not say %q:\n%s", want, got)
+			}
+			if got := check1(t, fmt.Sprintf(tc.match, "x_"+tc.key)); !strings.HasPrefix(got, "ok   check  1 ") {
+				t.Errorf("extension key %q failed check 1:\n%s", "x_"+tc.key, got)
+			}
+		})
+	}
+}
+
+// schemaObjects are the objects schema 0.2 describes, by their place in the
+// schema file, with the words the documentation uses for each. The match
+// definition is described by its four branches.
+var schemaObjects = []struct {
+	words string
+	paths []string
+}{
+	{"at the top level of a signature", []string{""}},
+	{"inside a `match` block", []string{"/$defs/match/oneOf/0", "/$defs/match/oneOf/1", "/$defs/match/oneOf/2", "/$defs/match/oneOf/3"}},
+	{"inside a `ranges` entry", []string{"/$defs/match/oneOf/2/properties/ranges/items"}},
+	{"inside `provenance`", []string{"/properties/provenance"}},
+}
+
+// How an object of the schema treats a key it does not list.
+const (
+	acceptsUnknown = "accepts unknown keys"
+	admitsX        = "rejects unknown keys, admits x_ keys"
+	rejectsAll     = "rejects unknown keys and x_ keys"
+)
+
+// unknownKeyPolicies walks a schema and records how each object in it treats
+// an unknown key. The allOf conditions only restrict objects described
+// elsewhere, and an object made of oneOf branches is described by them.
+func unknownKeyPolicies(node any, path string, into map[string]string) {
+	switch n := node.(type) {
+	case []any:
+		for i, v := range n {
+			unknownKeyPolicies(v, fmt.Sprintf("%s/%d", path, i), into)
+		}
+	case map[string]any:
+		_, hasProperties := n["properties"].(map[string]any)
+		_, hasBranches := n["oneOf"].([]any)
+		if hasProperties || (n["type"] == "object" && !hasBranches) {
+			patterns, _ := n["patternProperties"].(map[string]any)
+			_, x := patterns["^x_"]
+			switch {
+			case n["additionalProperties"] != false || len(patterns) > 1 || (len(patterns) == 1 && !x):
+				into[path] = acceptsUnknown
+			case x:
+				into[path] = admitsX
+			default:
+				into[path] = rejectsAll
+			}
+		}
+		for k, v := range n {
+			if k != "allOf" {
+				unknownKeyPolicies(v, path+"/"+k, into)
+			}
+		}
+	}
+}
+
+// docs/schema.md says where an unknown key is rejected and where an x_ key is
+// admitted, and docs/use-cases.md repeats it. The sentence is rendered here
+// from the schema's additionalProperties and patternProperties, so changing
+// either side alone fails.
+func TestDocsStateUnknownKeyRule(t *testing.T) {
+	schemaDoc, err := readJSON[map[string]any](filepath.Join(repoRoot, filepath.FromSlash(schemaPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	policies := map[string]string{}
+	unknownKeyPolicies(schemaDoc, "", policies)
+
+	words := map[string][]string{}
+	for _, o := range schemaObjects {
+		policy := policies[o.paths[0]]
+		for _, p := range o.paths {
+			got, ok := policies[p]
+			if !ok {
+				t.Fatalf("%s describes no object at #%s", schemaPath, p)
+			}
+			if got == acceptsUnknown {
+				t.Errorf("%s: the object at #%s %s; set additionalProperties to false", schemaPath, p, got)
+			}
+			if got != policy {
+				t.Errorf("%s: #%s %s, but #%s %s", schemaPath, p, got, o.paths[0], policy)
+			}
+			delete(policies, p)
+		}
+		words[policy] = append(words[policy], o.words)
+	}
+	for p, policy := range policies {
+		t.Errorf("%s: the object at #%s (%s) is not in schemaObjects; add it there and to the documentation", schemaPath, p, policy)
+	}
+
+	list := func(xs []string) string {
+		if len(xs) < 2 {
+			return strings.Join(xs, "")
+		}
+		return strings.Join(xs[:len(xs)-1], ", ") + " and " + xs[len(xs)-1]
+	}
+	want := "Keys prefixed `x_` are admitted for implementer extensions " + list(words[admitsX]) +
+		"; every other unknown key is rejected there"
+	if len(words[rejectsAll]) > 0 {
+		want += " and " + list(words[rejectsAll])
+	}
+	for _, rel := range []string{"docs/schema.md", "docs/use-cases.md"} {
+		b, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), want) {
+			t.Errorf("%s does not state the schema's rule for unknown keys; want:\n%s", rel, want)
+		}
+	}
+}
+
 // The schema admits exactly the regex flags the reference matcher compiles.
 func TestSchemaRegexFlags(t *testing.T) {
 	sch := schemaForTest(t)
