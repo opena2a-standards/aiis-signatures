@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Schema 0.2 rejects an unknown key inside a `match` block: each of the four match types, at any depth of a `composite`, and each `ranges` entry now set `additionalProperties` to false and admit keys prefixed `x_`. A misspelt option such as `case_sensitve` used to pass schema validation (check 1) and was ignored; check 1 now fails and names the key. No shipped signature changes validity. `docs/schema.md` and `docs/use-cases.md` state where unknown keys are rejected and where `x_` keys are admitted, and `go test` compares that sentence with the schema. `aiis-v0.1.schema.json` is unchanged.
 - Schema 0.2 no longer admits the regex flag `x`: `flags` now matches `^[imsU]*$`, the flags the reference matcher compiles. Go's `regexp` does not support `x`, so a signature declaring it passed schema validation (check 1) and then failed to compile; it is now rejected at check 1. No shipped signature declares it. `aiis-v0.1.schema.json` is unchanged.
 - The README is shorter: it opens with a link to `signatures/` and an excerpt of one signature, and its reference text moved as written to `docs/schema.md` (signature categories, fields, example signatures, families), `docs/validating.md` (the validator's checks), `docs/use-cases.md` (the longer problem statement of the first use case) and `CONTRIBUTING.md` (repository layout). The README now says which surface types no shipped signature declares yet.
 - The field table in `docs/schema.md` also lists the optional `description` field, which the README's field table left out.
