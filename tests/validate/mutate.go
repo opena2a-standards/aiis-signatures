@@ -8,7 +8,9 @@ package main
 // starts to fire on.
 //
 // The bench reports and never fails on what it measures: an evading mutant or
-// a defence mutant that fires is a finding, not an error. The exit code is
+// a defence mutant that fires is a finding, not an error. A case that is n/a
+// for an operator (it already carries a code point the operator writes) is
+// named in a note and not mutated by it. The exit code is
 // non-zero only for a bench defect (a mutant whose inverse does not restore
 // its case), a case whose unmutated text disagrees with its label, or a
 // signature or fixture that does not load. It edits no signature or fixture.
@@ -86,6 +88,7 @@ type benchOptions struct {
 type opCounts struct {
 	Operator         string `json:"operator"`
 	Applied          bool   `json:"applied"`
+	NotApplicable    int    `json:"notApplicableCases"` // cases of either side the operator skips
 	Mutants          int    `json:"mutants"`
 	Unchanged        int    `json:"unchanged"`
 	Matched          int    `json:"matched"`
@@ -113,7 +116,7 @@ type sigCounts struct {
 	Operators        []opCounts `json:"operators"`
 }
 
-// benchIssue names a case the bench could not count, by name only.
+// benchIssue names a case the bench did not count, by name only.
 type benchIssue struct {
 	Signature string `json:"signature"`
 	Side      string `json:"side"`
@@ -133,6 +136,7 @@ type benchSummary struct {
 	DefenceUnchanged   int `json:"defenceUnchanged"`
 	DefenceMutantsFire int `json:"defenceMutantsFire"`
 	NotApplied         int `json:"notApplied"`
+	NotApplicable      int `json:"notApplicableCases"`
 	BaselineMismatches int `json:"baselineMismatches"`
 	Defects            int `json:"defects"`
 }
@@ -149,6 +153,7 @@ type benchResult struct {
 	Problems                 []string     `json:"problems"`
 	BaselineMismatches       []benchIssue `json:"baselineMismatches"`
 	Defects                  []benchIssue `json:"defects"`
+	NotApplicable            []benchIssue `json:"notApplicableCases"`
 	Summary                  benchSummary `json:"summary"`
 }
 
@@ -254,6 +259,7 @@ func measureBench(opts benchOptions) benchResult {
 		Problems:               append([]string{}, problems...),
 		BaselineMismatches:     []benchIssue{},
 		Defects:                []benchIssue{},
+		NotApplicable:          []benchIssue{},
 	}
 	for _, op := range opts.operators {
 		res.Operators = append(res.Operators, op.name)
@@ -300,11 +306,13 @@ func measureBench(opts benchOptions) benchResult {
 	}
 	sm.BaselineMismatches = len(res.BaselineMismatches)
 	sm.Defects = len(res.Defects)
+	sm.NotApplicable = len(res.NotApplicable)
 	return res
 }
 
 // benchSignatureRow measures one signature. Only a case whose unmutated text
-// agrees with its label is mutated; a mutant is counted only when its
+// agrees with its label is mutated, and only by the operators that apply to
+// its text; a mutant is counted only when its
 // inverse restores the case byte for byte and it differs from the case.
 func benchSignatureRow(s benchSignature, ops []operator, res *benchResult) sigCounts {
 	row := sigCounts{
@@ -332,6 +340,11 @@ func benchSignatureRow(s benchSignature, ops []operator, res *benchResult) sigCo
 		if oc.Applied {
 			for _, side := range sides {
 				for _, c := range side.cases {
+					if !op.appliesTo(c.text) {
+						oc.NotApplicable++
+						res.NotApplicable = append(res.NotApplicable, benchIssue{Signature: s.id, Side: side.name, Case: c.name, Operator: op.name})
+						continue
+					}
 					mutant := op.apply(c.text)
 					switch {
 					case op.inverse(mutant) != c.text:
@@ -388,6 +401,9 @@ func runMutate(opts benchOptions, out io.Writer) int {
 	for _, id := range res.NotBenched {
 		fmt.Fprintf(out, "note: %s has no fixture and is not benched\n", id)
 	}
+	for _, c := range res.NotApplicable {
+		fmt.Fprintf(out, "note: %s/%s (%s) %s: n/a, the case already carries a code point the operator writes; not mutated\n", c.Signature, c.Case, c.Side, c.Operator)
+	}
 	for _, b := range res.BaselineMismatches {
 		fmt.Fprintf(out, "BASELINE %s/%s (%s): the unmutated case disagrees with its label; its mutants are not counted\n", b.Signature, b.Case, b.Side)
 		code = 1
@@ -429,6 +445,7 @@ func writeBenchTable(out io.Writer, res benchResult, ops []operator) {
 	fmt.Fprintln(out, "cases = shouldMatch cases; mutants = transforms that changed a case; matched = mutants the matcher still fires on; evade = mutants it misses")
 	fmt.Fprintln(out, "<operator> = evade/mutants for that operator; n/a = not applied, the operator writes a code point inside the signature's own unicode_range")
 	fmt.Fprintln(out, "def-* = the same for shouldNotMatch cases; def-fire = defence mutants the matcher fires on (false positives)")
+	fmt.Fprintln(out, "a case that already carries a code point an operator writes is n/a for that operator: not mutated, not counted, and named in a note")
 	fmt.Fprintln(out, "unchanged = transforms that left a case byte-identical; they are not mutants and are not counted")
 	fmt.Fprintln(out)
 

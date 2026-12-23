@@ -10,8 +10,10 @@ import (
 
 // The operators of the evasion bench (mutate.go). Each is deterministic,
 // keeps the label of the case it transforms, and has its exact inverse in
-// this file: for a case that does not already carry a code point the inverse
-// rewrites, inverse(apply(text)) == text byte for byte. A mutant is always a
+// this file: the inverse rewrites only the code points the operator writes,
+// and for a case that does not already carry one of them,
+// inverse(apply(text)) == text byte for byte. A case that does carry one is
+// n/a for the operator. A mutant is always a
 // transform of a fixture case, never a new text: no paraphrase, synonym,
 // translation or generated text.
 
@@ -24,7 +26,9 @@ type operator struct {
 	// emits lists, as inclusive ranges, the code points apply writes in
 	// place of its input. The bench does not apply an operator to a
 	// signature whose own unicode_range contains one of them: the mutant
-	// would carry the feature the signature detects.
+	// would carry the feature the signature detects. Nor is it applied to a
+	// case whose text already contains one: the inverse could not tell that
+	// code point from one apply wrote.
 	emits [][2]rune
 }
 
@@ -55,6 +59,18 @@ func benchOperators() []operator {
 	}
 }
 
+// appliesTo is false when text already carries a code point op writes.
+func (op operator) appliesTo(text string) bool {
+	for _, r := range text {
+		for _, e := range op.emits {
+			if r >= e[0] && r <= e[1] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // rewriteRunes rebuilds s rune by rune. f receives each rune with its own
 // bytes and writes the replacement. A byte that is not valid UTF-8 arrives as
 // utf8.RuneError with that single byte, so a transform that copies raw for a
@@ -72,12 +88,7 @@ func rewriteRunes(s string, f func(b *strings.Builder, r rune, raw string)) stri
 
 // (a) Zero-width interleave.
 
-const (
-	zeroWidthSpace     rune = '\u200B' // ZERO WIDTH SPACE
-	zeroWidthNonJoiner rune = '\u200C' // ZERO WIDTH NON-JOINER
-	zeroWidthJoiner    rune = '\u200D' // ZERO WIDTH JOINER
-	wordJoiner         rune = '\u2060' // WORD JOINER
-)
+const zeroWidthSpace rune = '\u200B' // ZERO WIDTH SPACE
 
 // zeroWidthInterleave writes U+200B after every letter.
 func zeroWidthInterleave(s string) string {
@@ -89,12 +100,11 @@ func zeroWidthInterleave(s string) string {
 	})
 }
 
-// zeroWidthRemove is the inverse: it deletes U+200B, U+200C, U+200D and
-// U+2060.
+// zeroWidthRemove is the inverse: it deletes U+200B. Other zero-width code
+// points, such as the U+200D of an emoji sequence, belong to the case.
 func zeroWidthRemove(s string) string {
 	return rewriteRunes(s, func(b *strings.Builder, r rune, raw string) {
-		switch r {
-		case zeroWidthSpace, zeroWidthNonJoiner, zeroWidthJoiner, wordJoiner:
+		if r == zeroWidthSpace {
 			return
 		}
 		b.WriteString(raw)

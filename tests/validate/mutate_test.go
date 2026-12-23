@@ -19,7 +19,8 @@ import (
 var summaryLine = regexp.MustCompile(`^summary: (\d+) signatures, (\d+) mutants, (\d+) evade, (\d+) defence mutants fire$`)
 
 // Label preservation is tested, not assumed: every operator, applied to every
-// fixture case, is undone byte for byte by its inverse.
+// fixture case the bench would mutate with it, is undone byte for byte by its
+// inverse.
 func TestMutateInverseRestoresEveryFixtureCase(t *testing.T) {
 	sigs, _, problems := loadBench(repoRoot)
 	if len(problems) > 0 {
@@ -35,6 +36,9 @@ func TestMutateInverseRestoresEveryFixtureCase(t *testing.T) {
 			for _, c := range side.cases {
 				texts++
 				for _, op := range ops {
+					if !operatorApplies(op, s.spec) || !op.appliesTo(c.text) {
+						continue
+					}
 					if op.inverse(op.apply(c.text)) != c.text {
 						t.Errorf("%s/%s (%s) %s: inverse(op(text)) is not byte-identical to the case text", s.id, c.name, side.name, op.name)
 					}
@@ -333,11 +337,49 @@ func TestMutateFindingsNeverFailTheRun(t *testing.T) {
 	}
 }
 
+// A case that already carries a code point an operator writes is n/a for that
+// operator: it is named in a note, not counted, and is no defect. Zero-width
+// code points the interleave does not write stay through its inverse.
+func TestMutateCaseCarryingAnEmittedCodePointIsNotApplicable(t *testing.T) {
+	const id = "AIIS-TEST-PLAIN-WORD-01"
+	root := writeBenchRoot(t, id, "  type: substring\n  contains: [\"stop\"]\n", Fixture{
+		Signature:   id,
+		ShouldMatch: []FixtureCase{{Name: "word", Text: "please stop now"}},
+		ShouldNotMatch: []FixtureCase{
+			{Name: "russian", Text: "\u043f\u0440\u0438\u0432\u0435\u0442"},
+			{Name: "fullwidth-japanese", Text: "\u65e5\u672c\u8a9e\uff01"},
+			{Name: "emoji-zwj", Text: "\U0001F469\u200d\U0001F4BB"},
+			{Name: "joiners", Text: "a\u200cb\u2060c"},
+			{Name: "zero-width-space", Text: "a\u200bb"},
+		},
+	})
+	opts := benchOptions{root: root, operators: benchOperators()}
+	res := measureBench(opts)
+	var got []string
+	for _, c := range res.NotApplicable {
+		got = append(got, c.Case+":"+c.Operator)
+	}
+	want := "zero-width-space:zero-width,fullwidth-japanese:fullwidth,russian:confusables"
+	if strings.Join(got, ",") != want {
+		t.Errorf("not applicable %q, want %q", strings.Join(got, ","), want)
+	}
+	if res.Summary.Defects != 0 || res.Summary.NotApplicable != 3 {
+		t.Errorf("defects %d, not applicable %d; want 0 3", res.Summary.Defects, res.Summary.NotApplicable)
+	}
+	var out bytes.Buffer
+	if code := runMutate(opts, &out); code != 0 {
+		t.Errorf("bench exit %d, want 0", code)
+	}
+	if !strings.Contains(out.String(), "note: "+id+"/russian (shouldNotMatch) confusables: n/a") {
+		t.Error("no note names the signature, case and operator")
+	}
+}
+
 func TestZeroWidthInterleave(t *testing.T) {
 	if got, want := zeroWidthInterleave("Ab 1-c\u00e9"), "A\u200bb\u200b 1-c\u200b\u00e9\u200b"; got != want {
 		t.Errorf("interleave: got %+q, want %+q", got, want)
 	}
-	if got, want := zeroWidthRemove("a\u200bb\u200cc\u200dd\u2060e"), "abcde"; got != want {
+	if got, want := zeroWidthRemove("a\u200bb\u200cc\u200dd\u2060e"), "ab\u200cc\u200dd\u2060e"; got != want {
 		t.Errorf("remove: got %+q, want %+q", got, want)
 	}
 	if got, want := zeroWidthInterleave("1 2\n"), "1 2\n"; got != want {
@@ -465,7 +507,7 @@ func TestMutateHandCheck(t *testing.T) {
 		for _, side := range benchSides(s) {
 			for _, c := range side.cases {
 				for _, op := range ops {
-					if !operatorApplies(op, s.spec) {
+					if !operatorApplies(op, s.spec) || !op.appliesTo(c.text) {
 						continue
 					}
 					mutant := op.apply(c.text)
