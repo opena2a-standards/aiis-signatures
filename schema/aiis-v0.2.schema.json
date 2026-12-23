@@ -228,7 +228,7 @@
           "properties": {
             "type": { "const": "regex" },
             "pattern": { "type": "string" },
-            "flags": { "type": "string", "pattern": "^[imsxU]*$" }
+            "flags": { "type": "string", "pattern": "^[imsU]*$" }
           },
           "required": ["pattern"]
         },
