@@ -69,7 +69,3 @@ tests/
   fixtures/<id>.json         # shouldMatch and shouldNotMatch cases per signature
   validate/                  # the validator (Go, vendored dependencies, runs offline)
 ```
-
-## Contributing
-
-This standard is early and authored in the open. We are looking for co-authors, an independent second implementation, and high-precision signature contributions before it goes to an external standards body. See [CONTRIBUTING.md](CONTRIBUTING.md) for the review process, for minting a family and for retiring a signature. The corpus is intentionally conservative: high-precision, low-false-positive patterns over coverage.
