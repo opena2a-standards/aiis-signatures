@@ -25,8 +25,9 @@ type operator struct {
 	inverse func(string) string
 	// emits lists, as inclusive ranges, the code points apply writes in
 	// place of its input. The bench does not apply an operator to a
-	// signature whose own unicode_range contains one of them: the mutant
-	// would carry the feature the signature detects. Nor is it applied to a
+	// signature whose own unicode_range contains one of them, or whose
+	// matcher fires on a string made only of them: the mutant would carry
+	// the feature the signature detects. Nor is it applied to a
 	// case whose text already contains one: the inverse could not tell that
 	// code point from one apply wrote.
 	emits [][2]rune

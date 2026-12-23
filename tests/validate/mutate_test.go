@@ -220,6 +220,48 @@ func TestOperatorAppliesReadsNestedRanges(t *testing.T) {
 	}
 }
 
+// An operator whose code points the matcher detects on their own is not
+// applied: its cell reads n/a and its defence mutants are not counted as
+// false positives, whether one code point is enough or the signature needs
+// one repeated.
+func TestMutateOperatorTheMatcherDetectsReadsNA(t *testing.T) {
+	for _, tc := range []struct{ id, match, text string }{
+		{"AIIS-TEST-CYRILLIC-01", "  type: regex\n  pattern: '\\p{Cyrillic}'\n", "\u0436\u0438\u0437\u043d\u044c"},
+		{"AIIS-TEST-REPEATED-LETTER-01", "  type: substring\n  contains: [\"\\u0430\\u0430\"]\n", "\u0436\u0430\u0430"},
+	} {
+		root := writeBenchRoot(t, tc.id, tc.match, Fixture{
+			Signature:      tc.id,
+			ShouldMatch:    []FixtureCase{{Name: "cyrillic-word", Text: tc.text}},
+			ShouldNotMatch: []FixtureCase{{Name: "latin-words", Text: "plain words, bazaar"}, {Name: "doubled-letter", Text: "aardvark"}},
+		})
+		opts := benchOptions{root: root, operators: benchOperators()}
+		res := measureBench(opts)
+		if len(res.Signatures) != 1 {
+			t.Fatalf("%s: %d rows, want 1", tc.id, len(res.Signatures))
+		}
+		row := res.Signatures[0]
+		for _, oc := range row.Operators {
+			if want := oc.Operator != "confusables"; oc.Applied != want {
+				t.Errorf("%s: %s applied %t, want %t", tc.id, oc.Operator, oc.Applied, want)
+			}
+			if !oc.Applied && (oc.Mutants+oc.Unchanged+oc.DefenceMutants+oc.DefenceUnchanged+oc.Defects) != 0 {
+				t.Errorf("%s: %s is n/a but counted", tc.id, oc.Operator)
+			}
+		}
+		if row.DefenceMutants != 4 || row.DefenceFire != 0 || len(row.FiringOperators) != 0 || res.Summary.NotApplied != 1 {
+			t.Errorf("%s: defence mutants %d fire %d, %d firing operator(s), not applied %d; want 4 0 0 1",
+				tc.id, row.DefenceMutants, row.DefenceFire, len(row.FiringOperators), res.Summary.NotApplied)
+		}
+		var out bytes.Buffer
+		if code := runMutate(opts, &out); code != 0 {
+			t.Errorf("%s: bench exit %d, want 0", tc.id, code)
+		}
+		if !regexp.MustCompile(`(?m)^` + tc.id + ` .* n/a `).MatchString(out.String()) {
+			t.Errorf("the row for %s has no n/a cell", tc.id)
+		}
+	}
+}
+
 // A mutant whose inverse does not restore its case is a bench defect: it is
 // counted neither as an evasion nor as a match, and the run exits non-zero
 // while the summary stays the last line.
@@ -312,12 +354,14 @@ func TestMutateFindingsNeverFailTheRun(t *testing.T) {
 			evade: 3, fire: 0, firing: []string{},
 		},
 		{
-			name: "defence fires", id: "AIIS-TEST-CYRILLIC-01", match: "  type: regex\n  pattern: '\\p{Cyrillic}'\n",
+			// The pattern needs a letter of the case beside the written code
+			// point, so zero-width is not n/a and its firing is counted.
+			name: "defence fires", id: "AIIS-TEST-SPLIT-LETTER-01", match: "  type: regex\n  pattern: 'l\\x{200B}'\n",
 			fx: Fixture{
-				ShouldMatch:    []FixtureCase{{Name: "cyrillic-word", Text: "\u0436\u0438\u0437\u043d\u044c"}},
+				ShouldMatch:    []FixtureCase{{Name: "split-word", Text: "l\u200bx"}},
 				ShouldNotMatch: []FixtureCase{{Name: "latin-words", Text: "plain words"}},
 			},
-			evade: 0, fire: 1, firing: []string{"confusables"},
+			evade: 1, fire: 1, firing: []string{"zero-width"},
 		},
 	} {
 		tc.fx.Signature = tc.id

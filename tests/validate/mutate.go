@@ -8,7 +8,9 @@ package main
 // starts to fire on.
 //
 // The bench reports and never fails on what it measures: an evading mutant or
-// a defence mutant that fires is a finding, not an error. A case that is n/a
+// a defence mutant that fires is a finding, not an error. An operator is n/a
+// for a signature that detects the operator's own code points (see
+// operatorApplies) and adds no counts to its row. A case that is n/a
 // for an operator (it already carries a code point the operator writes) is
 // named in a note and not mutated by it. The exit code is
 // non-zero only for a bench defect (a mutant whose inverse does not restore
@@ -232,8 +234,11 @@ func signatureRanges(spec MatchSpec) [][2]rune {
 	return out
 }
 
-// operatorApplies is false when op writes a code point inside one of the
-// signature's own unicode_range ranges.
+// operatorApplies is false when the signature detects the code points op
+// writes: op writes one inside one of the signature's own unicode_range
+// ranges, or the match block fires on some string made only of code points op
+// writes. Such a mutant carries what the signature looks for, so op does not
+// keep the label of its cases.
 func operatorApplies(op operator, spec MatchSpec) bool {
 	for _, sr := range signatureRanges(spec) {
 		for _, e := range op.emits {
@@ -242,7 +247,7 @@ func operatorApplies(op operator, spec MatchSpec) bool {
 			}
 		}
 	}
-	return true
+	return !firesOnEmitted(spec, op.emits)
 }
 
 // measureBench runs every operator over every case and returns the counts.
@@ -443,7 +448,7 @@ func writeBenchTable(out io.Writer, res benchResult, ops []operator) {
 	}
 	fmt.Fprintf(out, "operators: %s\n", strings.Join(about, "; "))
 	fmt.Fprintln(out, "cases = shouldMatch cases; mutants = transforms that changed a case; matched = mutants the matcher still fires on; evade = mutants it misses")
-	fmt.Fprintln(out, "<operator> = evade/mutants for that operator; n/a = not applied, the operator writes a code point inside the signature's own unicode_range")
+	fmt.Fprintln(out, "<operator> = evade/mutants for that operator; n/a = not applied, the operator writes a code point inside the signature's own unicode_range, or the matcher fires on some string made only of code points the operator writes")
 	fmt.Fprintln(out, "def-* = the same for shouldNotMatch cases; def-fire = defence mutants the matcher fires on (false positives)")
 	fmt.Fprintln(out, "a case that already carries a code point an operator writes is n/a for that operator: not mutated, not counted, and named in a note")
 	fmt.Fprintln(out, "unchanged = transforms that left a case byte-identical; they are not mutants and are not counted")
