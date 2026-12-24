@@ -1,0 +1,3 @@
+# The signature bundle and its manifest, built by `go run -mod=vendor . -bundle ../../dist`
+# in tests/validate (docs/bundle.md). Built output is not committed.
+/dist/

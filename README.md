@@ -130,6 +130,7 @@ The validator exits 1 when any check fails. A missing `provenance.source` or `pr
 
 - [`docs/schema.md`](docs/schema.md): the two signature categories, the injection surfaces, every field, one example signature per category, and the family tokens.
 - [`docs/validating.md`](docs/validating.md): each check the validator runs, its warnings, and regenerating the crosswalk.
+- [`docs/bundle.md`](docs/bundle.md): the signature set as one bundle file with a manifest, how to build it, how a tool checks it before use, and what a tool does when it cannot.
 - [`docs/use-cases.md`](docs/use-cases.md): who reads this standard, and six use cases, what you can check today, where each stops, and how to check the claims yourself.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): the review process, the repository layout, minting a family and retiring a signature.
 - [`CHANGELOG.md`](CHANGELOG.md): each corpus and schema release.
