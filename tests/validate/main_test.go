@@ -178,6 +178,108 @@ func TestUnknownMatchKeyFailsCheck1(t *testing.T) {
 	}
 }
 
+// A match block the schema accepts and the reference matcher does not compile
+// fails check 1 with one line that names the file and gives the matcher's
+// error, check 10 points to check 1 for that file, and docs/validating.md
+// quotes the line's text for the documented case.
+func TestMatchCompileErrorFailsCheck1(t *testing.T) {
+	const rel = "signatures/unicode/AIIS-UNICODE-TAG-BLOCK-01.yaml"
+	root := copyCorpus(t)
+	sch := schemaForTest(t)
+	base := mustLoad(t, rel)
+	// validate runs the validator with match as the signature's match block,
+	// keeps what it prints in out and returns the exit code; linesOf returns
+	// the lines of out for check n.
+	var out bytes.Buffer
+	validate := func(t *testing.T, match map[string]any) int {
+		t.Helper()
+		doc := clone(t, base)
+		doc["match"] = match
+		if err := sch.Validate(doc); err != nil {
+			t.Fatalf("the schema must accept the match block under test: %v", err)
+		}
+		b, err := json.Marshal(doc) // JSON is YAML
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(rel)), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out.Reset()
+		return run(root, false, &out)
+	}
+	linesOf := func(n int) []string {
+		var lines []string
+		for _, line := range strings.Split(out.String(), "\n") {
+			if strings.Contains(line, fmt.Sprintf(" check %2d ", n)) {
+				lines = append(lines, line)
+			}
+		}
+		return lines
+	}
+
+	if code := validate(t, base["match"].(map[string]any)); code != 0 {
+		t.Fatalf("the signature as committed must pass, exit %d:\n%s", code, out.String())
+	}
+
+	docs, err := os.ReadFile(filepath.Join(repoRoot, "docs", "validating.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name       string
+		match      map[string]any
+		want       string // the matcher's error, as check 1 prints it
+		documented bool   // docs/validating.md quotes this case
+	}{
+		{
+			name: "unicode_range from above to",
+			match: map[string]any{"type": "unicode_range", "ranges": []any{
+				map[string]any{"from": "\U000E007F", "to": "\U000E0000"},
+			}},
+			want:       "unicode_range from U+E007F is above to U+E0000",
+			documented: true,
+		},
+		{
+			name:  "regex with a lookahead",
+			match: map[string]any{"type": "regex", "pattern": "ignore(?=all)"},
+			want:  "regex \"ignore(?=all)\": error parsing regexp: invalid or unsupported Perl syntax: `(?=`",
+		},
+		{
+			name:  "regex with an unclosed group and flags",
+			match: map[string]any{"type": "regex", "pattern": "(unclosed", "flags": "i"},
+			want:  "regex \"(unclosed\": error parsing regexp: missing closing ): `(?i)(unclosed`",
+		},
+		{
+			name: "regex nested in a composite",
+			match: map[string]any{"type": "composite", "any_of": []any{
+				map[string]any{"type": "substring", "contains": []any{"a"}},
+				map[string]any{"type": "regex", "pattern": "a{2,1}"},
+			}},
+			want: "any_of[1]: regex \"a{2,1}\": error parsing regexp: invalid repeat count: `{2,1}`",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if code := validate(t, tc.match); code == 0 {
+				t.Errorf("validator exit 0 with a match block that does not compile:\n%s", out.String())
+			}
+			text := rel + ": match block does not compile: " + tc.want
+			check1 := linesOf(1)
+			if len(check1) != 1 || !strings.HasPrefix(check1[0], "FAIL check  1 schema 0.2 (") || !strings.HasSuffix(check1[0], "): "+text) {
+				t.Errorf("check 1 printed:\n%s\nwant one FAIL line ending:\n%s", strings.Join(check1, "\n"), text)
+			}
+			check10 := linesOf(10)
+			if want := rel + ": match block did not compile (see check 1)"; len(check10) != 1 || !strings.HasPrefix(check10[0], "FAIL check 10 ") || !strings.HasSuffix(check10[0], ": "+want) {
+				t.Errorf("check 10 printed:\n%s\nwant one FAIL line ending:\n%s", strings.Join(check10, "\n"), want)
+			}
+			if tc.documented && !strings.Contains(string(docs), "\n"+text+"\n") {
+				t.Errorf("docs/validating.md does not quote what check 1 prints for this case; want the line:\n%s", text)
+			}
+		})
+	}
+}
+
 // schemaObjects are the objects schema 0.2 describes, by their place in the
 // schema file, with the words the documentation uses for each. The match
 // definition is described by its four branches.

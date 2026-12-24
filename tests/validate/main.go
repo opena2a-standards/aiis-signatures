@@ -82,10 +82,11 @@ type Provenance struct {
 }
 
 type loadedSignature struct {
-	path    string // relative to root, slash separated
-	raw     any    // JSON compatible document for the schema check
-	sig     Signature
-	matcher Matcher
+	path     string // relative to root, slash separated
+	raw      any    // JSON compatible document for the schema check
+	sig      Signature
+	matcher  Matcher // nil when the match block does not compile
+	matchErr error   // why the match block does not compile
 }
 
 // Fixture is one tests/fixtures/<id>.json file.
@@ -222,18 +223,25 @@ func run(root string, writeCrosswalk bool, out io.Writer) int {
 	// Load the signature files.
 	sigs, loadErrs := loadSignatures(root)
 
-	// Check 1: schema validation.
+	// Check 1: schema validation, and the match block through the reference
+	// matcher's compiler. The schema cannot say whether a pattern compiles
+	// or a range is in order, so a block it accepts can still have no
+	// matcher; check 10 points here for the reason.
 	{
 		var errs []string
 		errs = append(errs, loadErrs...)
 		sch, err := compileSchema(abs(schemaPath))
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("compile %s: %v", schemaPath, err))
-		} else {
-			for _, s := range sigs {
-				if err := sch.Validate(s.raw); err != nil {
-					errs = append(errs, fmt.Sprintf("%s: %v", s.path, err))
+		}
+		for _, s := range sigs {
+			if err == nil {
+				if verr := sch.Validate(s.raw); verr != nil {
+					errs = append(errs, fmt.Sprintf("%s: %v", s.path, verr))
 				}
+			}
+			if s.matchErr != nil {
+				errs = append(errs, fmt.Sprintf("%s: match block does not compile: %v", s.path, s.matchErr))
 			}
 		}
 		byStatus := map[string]int{}
@@ -758,7 +766,9 @@ func parseSignature(b []byte) (loadedSignature, error) {
 		return loadedSignature{}, fmt.Errorf("no id")
 	}
 	ls := loadedSignature{raw: raw, sig: sig}
-	if m, err := compileMatch(sig.Match); err == nil {
+	if m, err := compileMatch(sig.Match); err != nil {
+		ls.matchErr = err
+	} else {
 		ls.matcher = m
 	}
 	return ls, nil
