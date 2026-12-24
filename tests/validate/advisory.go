@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 )
@@ -148,9 +149,14 @@ func checkAdvisoryKeys(root string) []string {
 }
 
 // advisoryScalar is a key or a string value of a YAML or JSON document, as
-// decoded, with the line it starts on.
+// decoded, with the line it starts on and the lines it spans as written,
+// from first to last. A value on one line has all three the same; a YAML
+// value whose tag or anchor stands on a line before it starts on that line
+// and spans the lines of its text.
 type advisoryScalar struct {
 	line  int
+	first int
+	last  int
 	where string // "field <path>" or "key <path>"
 	value string
 }
@@ -161,7 +167,10 @@ type advisoryScalar struct {
 // line the value starts on when no line as written does (an escaped key). A
 // key in a line as written that no decoded value on that line, or in the
 // value the line continues, explains is reported as the line: a comment, or a
-// file that is not YAML or JSON.
+// file that is not YAML or JSON. A line continues a value only within the
+// lines that value spans, so a comment line after a multi-line value is
+// reported as the line, and a line that starts with # inside a block or
+// quoted value with its field.
 func advisoryFindings(rel string, b []byte) []string {
 	scalars := advisoryScalars(rel, b)
 	sort.SliceStable(scalars, func(i, k int) bool { return scalars[i].line < scalars[k].line })
@@ -192,13 +201,14 @@ func advisoryFindings(rel string, b []byte) []string {
 	for i, text := range bytes.Split(b, []byte("\n")) {
 		line := i + 1
 		// The values that start on this line, or else the last value that
-		// starts before it, which a multi-line value continues onto it.
+		// starts before it, when it is a multi-line value that spans this
+		// line.
 		lo := sort.Search(len(scalars), func(k int) bool { return scalars[k].line >= line })
 		hi := lo
 		for hi < len(scalars) && scalars[hi].line == line {
 			hi++
 		}
-		if lo == hi && lo > 0 {
+		if lo == hi && lo > 0 && scalars[lo-1].first <= line && line <= scalars[lo-1].last {
 			lo--
 		}
 		for ri, r := range advisoryRules {
@@ -277,6 +287,7 @@ func advisoryScalars(rel string, b []byte) []advisoryScalar {
 }
 
 func yamlAdvisoryScalars(b []byte) []advisoryScalar {
+	src := newYAMLSource(b)
 	var out []advisoryScalar
 	var walk func(n *yaml.Node, path string)
 	walk = func(n *yaml.Node, path string) {
@@ -289,7 +300,8 @@ func yamlAdvisoryScalars(b []byte) []advisoryScalar {
 			for i := 0; i+1 < len(n.Content); i += 2 {
 				k := n.Content[i]
 				p := joinFieldPath(path, k.Value)
-				out = append(out, advisoryScalar{k.Line, "key " + p, k.Value})
+				first, last := src.span(k)
+				out = append(out, advisoryScalar{k.Line, first, last, "key " + p, k.Value})
 				walk(n.Content[i+1], p)
 			}
 		case yaml.SequenceNode:
@@ -297,7 +309,8 @@ func yamlAdvisoryScalars(b []byte) []advisoryScalar {
 				walk(c, fmt.Sprintf("%s[%d]", path, i))
 			}
 		case yaml.ScalarNode:
-			out = append(out, advisoryScalar{n.Line, fieldLabel(path), n.Value})
+			first, last := src.span(n)
+			out = append(out, advisoryScalar{n.Line, first, last, fieldLabel(path), n.Value})
 		}
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(b))
@@ -308,6 +321,148 @@ func yamlAdvisoryScalars(b []byte) []advisoryScalar {
 		}
 		walk(&doc, "")
 	}
+}
+
+// yamlSource is a YAML file as written. The decoder gives the line and the
+// column a scalar starts at and not where it ends, so the end is read here.
+type yamlSource struct {
+	b      []byte
+	starts []int // the offset each line starts at
+	// ends holds, for each line by index and for the index past the last,
+	// the index of the first line at or after it that a plain scalar cannot
+	// continue onto: a comment line or a document marker, or else the
+	// number of lines.
+	ends []int
+}
+
+func newYAMLSource(b []byte) *yamlSource {
+	s := &yamlSource{b: b, starts: []int{0}}
+	for i, c := range b {
+		if c == '\n' {
+			s.starts = append(s.starts, i+1)
+		}
+	}
+	n := len(s.starts)
+	s.ends = make([]int, n+1)
+	s.ends[n] = n
+	for i := n - 1; i >= 0; i-- {
+		text := s.text(i)
+		rest := bytes.TrimLeft(text, " \t")
+		marker := (bytes.HasPrefix(text, []byte("---")) || bytes.HasPrefix(text, []byte("..."))) &&
+			(len(text) == 3 || text[3] == ' ' || text[3] == '\t')
+		if marker || len(rest) > 0 && rest[0] == '#' {
+			s.ends[i] = i
+		} else {
+			s.ends[i] = s.ends[i+1]
+		}
+	}
+	return s
+}
+
+// text returns the line at index i without its line break.
+func (s *yamlSource) text(i int) []byte {
+	end := len(s.b)
+	if i+1 < len(s.starts) {
+		end = s.starts[i+1] - 1
+	}
+	return bytes.TrimSuffix(s.b[s.starts[i]:end], []byte("\r"))
+}
+
+// lineAt returns the 1-based line the offset p is on.
+func (s *yamlSource) lineAt(p int) int {
+	return sort.Search(len(s.starts), func(i int) bool { return s.starts[i] > p })
+}
+
+// offset returns where the text of the scalar n starts: its opening quote,
+// its block indicator or its first character. The decoder's position is that
+// of the scalar's tag or anchor when it has one, so those are passed over,
+// with the blanks, line breaks and comments that follow them.
+func (s *yamlSource) offset(n *yaml.Node) int {
+	if n.Line < 1 || n.Line > len(s.starts) {
+		return len(s.b)
+	}
+	p := s.starts[n.Line-1]
+	if n.Line == 1 && bytes.HasPrefix(s.b, []byte("\xEF\xBB\xBF")) {
+		p += 3
+	}
+	for col := 1; col < n.Column && p < len(s.b) && s.b[p] != '\n'; col++ {
+		_, size := utf8.DecodeRune(s.b[p:])
+		p += size
+	}
+	blank := func(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
+	for p < len(s.b) {
+		switch c := s.b[p]; {
+		case blank(c):
+			p++
+		case c == '&', c == '!':
+			for p < len(s.b) && !blank(s.b[p]) {
+				p++
+			}
+		case c == '#':
+			for p < len(s.b) && s.b[p] != '\n' {
+				p++
+			}
+		default:
+			return p
+		}
+	}
+	return p
+}
+
+// span returns the lines the text of the scalar n spans as written. The
+// last is the line of the closing quote of a quoted scalar, the last line of
+// the content of a block scalar, and for a plain scalar the line before the
+// next comment line or document marker, neither of which a plain scalar
+// holds. The lines a plain scalar does not reach before that start no value
+// and are blank or hold only indicators.
+func (s *yamlSource) span(n *yaml.Node) (first, last int) {
+	p := s.offset(n)
+	line := s.lineAt(p)
+	var c byte
+	if p < len(s.b) {
+		c = s.b[p]
+	}
+	switch {
+	case n.Style&yaml.DoubleQuotedStyle != 0 && c == '"', n.Style&yaml.SingleQuotedStyle != 0 && c == '\'':
+		for p++; p < len(s.b); p++ {
+			switch {
+			case c == '"' && s.b[p] == '\\':
+				p++ // an escaped character
+			case s.b[p] != c:
+			case c == '\'' && p+1 < len(s.b) && s.b[p+1] == c:
+				p++ // a quote written twice
+			default:
+				return line, s.lineAt(p)
+			}
+		}
+		return line, len(s.starts)
+	case n.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 && (c == '|' || c == '>'):
+		// The content is the lines indented as deep as the first of them,
+		// up to the first line that holds text and is indented less. The
+		// value starts with what the first line holds past the content
+		// indentation, which an indentation indicator can make shallower
+		// than that line. A value of line breaks alone has no content.
+		value := strings.TrimLeft(n.Value, "\n")
+		lead := len(value) - len(strings.TrimLeft(value, " "))
+		indent := 0
+		last = line
+		for i := line; value != "" && i < len(s.starts); i++ {
+			text := s.text(i)
+			spaces := len(text) - len(bytes.TrimLeft(text, " "))
+			if spaces == len(text) {
+				continue
+			}
+			if indent == 0 {
+				indent = max(spaces-lead, 1)
+			}
+			if spaces < indent {
+				break
+			}
+			last = i + 1
+		}
+		return line, last
+	}
+	return line, s.ends[line]
 }
 
 // jsonAdvisoryScalars reads a JSON document token by token, so a string is
@@ -353,7 +508,7 @@ func jsonAdvisoryScalars(b []byte) []advisoryScalar {
 			stack = stack[:len(stack)-1]
 			if d == ']' && !top.other && len(top.strs) > 0 && (top.path == "codepoints" || strings.HasSuffix(top.path, ".codepoints")) {
 				if text, err := caseText(FixtureCase{Codepoints: top.strs}); err == nil {
-					out = append(out, advisoryScalar{top.line, fieldLabel(top.path) + " (decoded)", text})
+					out = append(out, advisoryScalar{top.line, top.line, top.line, fieldLabel(top.path) + " (decoded)", text})
 				}
 			}
 			continue
@@ -361,7 +516,7 @@ func jsonAdvisoryScalars(b []byte) []advisoryScalar {
 		if top != nil && top.object && top.wantKey {
 			k, _ := tok.(string)
 			top.key, top.wantKey = k, false
-			out = append(out, advisoryScalar{line, "key " + joinFieldPath(top.path, k), k})
+			out = append(out, advisoryScalar{line, line, line, "key " + joinFieldPath(top.path, k), k})
 			continue
 		}
 		path := ""
@@ -380,7 +535,7 @@ func jsonAdvisoryScalars(b []byte) []advisoryScalar {
 			}
 			stack = append(stack, &frame{path: path, line: line, object: v == '{', wantKey: v == '{'})
 		case string:
-			out = append(out, advisoryScalar{line, fieldLabel(path), v})
+			out = append(out, advisoryScalar{line, line, line, fieldLabel(path), v})
 			if top != nil && !top.object {
 				top.strs = append(top.strs, v)
 			}

@@ -178,6 +178,85 @@ func TestAdvisoryIDInDescriptionFails(t *testing.T) {
 	})
 }
 
+// A comment line after a multi-line value is reported as the line, not as
+// the field of the value before it, also when that value carries a key of
+// the same kind.
+func TestAdvisoryIDInCommentAfterMultiLineValueIsTheLine(t *testing.T) {
+	root := copyCorpus(t)
+	rel := "signatures/attr/AIIS-ATTR-IGNORE-INST-01.yaml"
+	last := "  page understanding will be exposed to this.\n"
+	rewrite(t, root, rel, last, last+"  It covers "+testCVE+".\n# See "+testCVE+".\n")
+	line := lineOf(t, root, rel, testCVE)
+	code, got := runCheck14(t, root)
+	expectCheck14(t, code, got, 1, []string{
+		advisoryFailure(rel, line, "field description", kindCVE),
+		advisoryFailure(rel, line+1, "the line", kindCVE),
+	})
+}
+
+// A line continues a value only within the lines that value spans: a line
+// that starts with # inside a block or quoted value is part of the value and
+// is reported with its field, and a comment line before or after the value
+// is reported as the line. KEY stands for an advisory id.
+func TestAdvisoryIDIsReportedWithTheValueThatSpansItsLine(t *testing.T) {
+	type at struct {
+		line  int
+		where string
+	}
+	cases := []struct {
+		name string
+		text string
+		want []at
+	}{
+		{"a value on one line",
+			"name: KEY\n# KEY\n",
+			[]at{{1, "field name"}, {2, "the line"}}},
+		{"a literal block",
+			"description: |\n  a KEY\n\n  # KEY\n\n# KEY\nname: x\n",
+			[]at{{2, "field description"}, {4, "field description"}, {6, "the line"}}},
+		{"a folded block with an indentation indicator",
+			"description: >2\n    a KEY\n  # KEY\n # KEY\n",
+			[]at{{2, "field description"}, {3, "field description"}, {4, "the line"}}},
+		{"a block in a sequence, the comment indented under its key",
+			"cases:\n  - text: |-\n      a KEY\n      # KEY\n    # KEY\n  # KEY\n",
+			[]at{{3, "field cases[0].text"}, {4, "field cases[0].text"}, {5, "the line"}, {6, "the line"}}},
+		{"a block the comment follows at once",
+			"description: |\n  # KEY\n# KEY\n",
+			[]at{{2, "field description"}, {3, "the line"}}},
+		{"a double-quoted value",
+			"name: \"a KEY \\\" \n  # KEY\n  b\"\n# KEY\n",
+			[]at{{1, "field name"}, {2, "field name"}, {4, "the line"}}},
+		{"a single-quoted value",
+			"name: 'a KEY\n  # it''s KEY'\n# KEY\n",
+			[]at{{1, "field name"}, {2, "field name"}, {3, "the line"}}},
+		{"a quoted value in a flow sequence",
+			"names: [x, \"a KEY\n  # KEY\n  b\", y]\n# KEY\n",
+			[]at{{1, "field names[1]"}, {2, "field names[1]"}, {4, "the line"}}},
+		{"a plain value",
+			"name: a KEY\n  b KEY\n  # KEY\n# KEY\n",
+			[]at{{1, "field name"}, {2, "field name"}, {3, "the line"}, {4, "the line"}}},
+		{"a tagged value that starts on a later line",
+			"name: !!str\n  # KEY\n  \"a KEY\n  # KEY\"\n# KEY\n",
+			[]at{{2, "the line"}, {3, "field name"}, {4, "field name"}, {5, "the line"}}},
+		{"the last value of a document",
+			"--- >\n a KEY\n # KEY\n...\n# KEY\n---\nname: KEY\n  b\n...\n# KEY\n",
+			[]at{{2, "the document"}, {3, "the document"}, {5, "the line"}, {7, "field name"}, {10, "the line"}}},
+		{"lines that end with a carriage return",
+			"description: |\r\n  a KEY\r\n  # KEY\r\n# KEY\r\n",
+			[]at{{2, "field description"}, {3, "field description"}, {4, "the line"}}},
+	}
+	for _, c := range cases {
+		var want []string
+		for _, w := range c.want {
+			want = append(want, fmt.Sprintf("x.yaml:%d: %s carries %s; %s", w.line, w.where, kindCVE, wantAdvisoryRuleText))
+		}
+		got := advisoryFindings("x.yaml", []byte(strings.ReplaceAll(c.text, "KEY", testCVE)))
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("%s: check 14 found:\n%s\nwant:\n%s", c.name, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
+}
+
 // An advisory id in the label of a fixture case fails check 14.
 func TestAdvisoryIDInFixtureCaseNameFails(t *testing.T) {
 	root := copyCorpus(t)
