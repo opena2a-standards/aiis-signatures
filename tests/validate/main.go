@@ -11,6 +11,8 @@
 // prints one ok or FAIL line; WARNING lines never fail the run.
 //
 // With -mutate it runs the evasion bench of mutate.go instead of the checks.
+// With -bundle it runs the checks and then builds the bundle of bundle.go;
+// with -verify-bundle it verifies a bundle against its manifest.
 package main
 
 import (
@@ -199,12 +201,45 @@ func main() {
 	root := flag.String("root", "../..", "repository root")
 	writeCrosswalk := flag.Bool("write-crosswalk", false, "regenerate "+crosswalkPath+" instead of comparing it")
 	mutate := flag.Bool("mutate", false, "run the evasion bench instead of the checks: print one row per signature and write "+mutateCountsPath)
+	bundleDir := flag.String("bundle", "", "build the bundle and its manifest into this directory instead of running the checks alone (docs/bundle.md)")
+	bundleVersion := flag.String("bundle-version", "", "with -bundle: the bundle's version; the default is git describe of HEAD")
+	verifyPath := flag.String("verify-bundle", "", "verify this bundle file against -manifest instead of running the checks; reads no other file but -retired")
+	manifestPath := flag.String("manifest", "", "with -verify-bundle: the manifest file")
+	retiredList := flag.String("retired", "", "with -verify-bundle: the retired id list; the default is "+retiredPath+" under -root")
 	flag.Parse()
-	if *mutate {
-		if *writeCrosswalk {
-			fmt.Fprintln(os.Stderr, "-mutate and -write-crosswalk are separate runs; pass one of them")
+	modes := 0
+	for _, on := range []bool{*mutate, *writeCrosswalk, *bundleDir != "", *verifyPath != ""} {
+		if on {
+			modes++
+		}
+	}
+	if modes > 1 {
+		fmt.Fprintln(os.Stderr, "-mutate, -write-crosswalk, -bundle and -verify-bundle are separate runs; pass one of them")
+		os.Exit(2)
+	}
+	if *bundleVersion != "" && *bundleDir == "" {
+		fmt.Fprintln(os.Stderr, "-bundle-version goes with -bundle")
+		os.Exit(2)
+	}
+	if (*manifestPath != "" || *retiredList != "") && *verifyPath == "" {
+		fmt.Fprintln(os.Stderr, "-manifest and -retired go with -verify-bundle")
+		os.Exit(2)
+	}
+	if *bundleDir != "" {
+		os.Exit(runBundle(*root, *bundleDir, *bundleVersion, os.Stdout, os.Stderr))
+	}
+	if *verifyPath != "" {
+		if *manifestPath == "" {
+			fmt.Fprintln(os.Stderr, "-verify-bundle needs -manifest")
 			os.Exit(2)
 		}
+		retired := *retiredList
+		if retired == "" {
+			retired = filepath.Join(*root, filepath.FromSlash(retiredPath))
+		}
+		os.Exit(runVerifyBundle(*verifyPath, *manifestPath, retired, os.Stdout))
+	}
+	if *mutate {
 		os.Exit(runMutate(benchOptions{
 			root:       *root,
 			operators:  benchOperators(),

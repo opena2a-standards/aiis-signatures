@@ -67,5 +67,5 @@ vendor/
   hackmyagent/               # check id list generated from the published package
 tests/
   fixtures/<id>.json         # shouldMatch and shouldNotMatch cases per signature
-  validate/                  # the validator (Go, vendored dependencies, runs offline)
+  validate/                  # the validator and the bundle builder and verifier (Go, vendored dependencies, runs offline)
 ```
