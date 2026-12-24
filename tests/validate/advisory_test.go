@@ -477,3 +477,104 @@ func TestValidatorSourcesCarryNoAdvisoryKey(t *testing.T) {
 	code, got := runCheck14(t, root)
 	expectCheck14(t, code, got, 0, []string{"ok   check 14 " + wantAdvisoryCheckName})
 }
+
+// advisoryFinding is one message of advisoryFindings: an advisoryFailure
+// line without the check's name.
+func advisoryFinding(rel string, line int, where, kind string) string {
+	return strings.TrimPrefix(advisoryFailure(rel, line, where, kind), "FAIL check 14 "+wantAdvisoryCheckName+": ")
+}
+
+// A comment line below a multi-line value fails check 14 as the line, not as
+// the field of that value, also when the value carries a key of the same
+// kind. The block is the last thing in the file, as issue 30 gives it.
+func TestCommentLineAfterMultiLineValueIsReportedAsTheLine(t *testing.T) {
+	root := copyCorpus(t)
+	rel := "signatures/attr/AIIS-ATTR-IGNORE-INST-01.yaml"
+	p := filepath.Join(root, filepath.FromSlash(rel))
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasSuffix(b, []byte("\n")) {
+		t.Fatalf("%s does not end with a newline", rel)
+	}
+	first := bytes.Count(b, []byte("\n")) + 1
+	other := glue("CVE", "-0000-0002")
+	b = append(b, "x_notes: |\n  Seen with "+testCVE+".\n  A second line.\n# Also "+other+"\n"...)
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, got := runCheck14(t, root)
+	expectCheck14(t, code, got, 1, []string{
+		advisoryFailure(rel, first+1, "field x_notes", kindCVE),
+		advisoryFailure(rel, first+3, "the line", kindCVE),
+	})
+}
+
+// A line that starts with # is reported as the line when it is a comment and
+// as the value's field when the value holds it: below a block or a
+// single-line value it is a comment, inside a block it is text of the value.
+func TestHashLineIsACommentUnlessTheValueHoldsIt(t *testing.T) {
+	rel := "signatures/attr/hash-lines.yaml"
+	other := glue("CVE", "-0000-0002")
+	cases := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{
+			"comment between a literal block and the next key",
+			"notes: |\n  Seen with " + testCVE + ".\n  A second line.\n# Also " + other + "\nstatus: active\n",
+			[]string{advisoryFinding(rel, 2, "field notes", kindCVE), advisoryFinding(rel, 4, "the line", kindCVE)},
+		},
+		{
+			"comment after a blank line below a literal block",
+			"notes: |\n  Seen with " + testCVE + ".\n\n# Also " + other + "\n",
+			[]string{advisoryFinding(rel, 2, "field notes", kindCVE), advisoryFinding(rel, 4, "the line", kindCVE)},
+		},
+		{
+			"indented comment below a nested folded block",
+			"provenance:\n  notes: >\n    Seen with " + testCVE + "\n    and more.\n  # Also " + other + "\n  source: a report\n",
+			[]string{advisoryFinding(rel, 3, "field provenance.notes", kindCVE), advisoryFinding(rel, 5, "the line", kindCVE)},
+		},
+		{
+			"comment below a single-line value",
+			"name: Covers " + testCVE + "\n# Also " + other + "\n",
+			[]string{advisoryFinding(rel, 1, "field name", kindCVE), advisoryFinding(rel, 2, "the line", kindCVE)},
+		},
+		{
+			"control: a # line inside a literal block is text of the value",
+			"notes: |\n  Seen in the wild.\n  # Heading " + testCVE + "\n  A last line.\n",
+			[]string{advisoryFinding(rel, 3, "field notes", kindCVE)},
+		},
+		{
+			"control: a # line inside a folded block is text of the value",
+			"notes: >\n  Seen in the wild.\n    # " + testCVE + "\n  A last line.\n",
+			[]string{advisoryFinding(rel, 3, "field notes", kindCVE)},
+		},
+		{
+			"a # line inside a block, then a comment below it",
+			"notes: |\n  # Heading " + testCVE + "\n# Also " + other + "\n",
+			[]string{advisoryFinding(rel, 2, "field notes", kindCVE), advisoryFinding(rel, 3, "the line", kindCVE)},
+		},
+	}
+	for _, c := range cases {
+		got := advisoryFindings(rel, []byte(c.text))
+		if strings.Join(got, "\n") != strings.Join(c.want, "\n") {
+			t.Errorf("%s: check 14 found:\n%s\nwant:\n%s", c.name, strings.Join(got, "\n"), strings.Join(c.want, "\n"))
+		}
+	}
+}
+
+// docs/validating.md says where check 14 reports a line that starts with #.
+// The two tests above hold the validator to the same sentence.
+func TestValidatingDocSaysWhereAHashLineIsReported(t *testing.T) {
+	want := "A comment line that carries an identifier is reported as the line, also when it follows a multi-line value that carries an identifier of the same kind; a line that starts with `#` inside a block value is text of that value and is reported as its field."
+	b, err := os.ReadFile(filepath.Join(repoRoot, "docs", "validating.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), want) {
+		t.Errorf("docs/validating.md does not say where check 14 reports a line that starts with #; want:\n%s", want)
+	}
+}

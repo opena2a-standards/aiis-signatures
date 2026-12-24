@@ -161,7 +161,9 @@ type advisoryScalar struct {
 // line the value starts on when no line as written does (an escaped key). A
 // key in a line as written that no decoded value on that line, or in the
 // value the line continues, explains is reported as the line: a comment, or a
-// file that is not YAML or JSON.
+// file that is not YAML or JSON. A line that starts with # continues a value
+// only when the decoded value holds the line's text; below the value it is a
+// comment, reported as the line whatever the value carries.
 func advisoryFindings(rel string, b []byte) []string {
 	scalars := advisoryScalars(rel, b)
 	sort.SliceStable(scalars, func(i, k int) bool { return scalars[i].line < scalars[k].line })
@@ -200,6 +202,12 @@ func advisoryFindings(rel string, b []byte) []string {
 		}
 		if lo == hi && lo > 0 {
 			lo--
+			// A line that starts with # continues that value only when the
+			// value holds its text, as a block does. Otherwise it is a
+			// comment below the value and continues nothing.
+			if t := bytes.TrimSpace(text); bytes.HasPrefix(t, []byte("#")) && !strings.Contains(scalars[lo].value, string(t)) {
+				lo = hi
+			}
 		}
 		for ri, r := range advisoryRules {
 			if !r.re.Match(text) {
