@@ -39,7 +39,7 @@ Behaviour that can only be judged across a session or from telemetry (what an ag
 
 ### Injection category
 
-Prompt injections, jailbreaks, exfiltration instructions, and steganographic payloads hidden in 12 kinds of surface, listed in [`docs/schema.md`](docs/schema.md#injection-surfaces).
+Prompt injections, jailbreaks, exfiltration instructions, and steganographic payloads hidden in the surfaces listed in [`docs/schema.md`](docs/schema.md#injection-surfaces). `surface_types` accepts 20 values: 18 name those surfaces, and `http_body` and `tls_cert` were added for the exposure category.
 
 Where it stops today: no shipped signature yet declares `json_ld`, `open_graph`, `noscript`, `inline_style`, `tool_description`, `tool_result`, `tool_error`, `governance_file`, `memory_entry` or `skill_frontmatter` in its `surface_types`; the schema accepts each of these values.
 
