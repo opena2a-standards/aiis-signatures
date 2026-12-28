@@ -13,20 +13,22 @@ There is no default category in schema 0.2.
 
 ### Injection surfaces
 
-Prompt injections, jailbreaks, exfiltration instructions, and steganographic payloads hidden in:
+Prompt injections, jailbreaks, exfiltration instructions, and steganographic payloads hidden in the surfaces below, each with its `surface_types` values:
 
-- Hidden or invisible text (`display:none`, `visibility:hidden`, 1px text, off-screen)
-- HTML comments
-- HTML attributes (`alt`, `title`, `aria-*`, `data-*`, custom attributes)
-- Script string literals
-- Meta tags and Open Graph metadata
-- JSON-LD structured data
-- `robots.txt` and `llms.txt` overrides
-- HTTP response headers
-- `noscript` and `iframe srcdoc` fallback content
-- Inline styles with embedded instructions
-- Tool descriptions, tool results and tool errors
-- Governance files, memory entries and skill frontmatter
+- Hidden or invisible text (`display:none`, `visibility:hidden`, 1px text, off-screen): `hidden_text`
+- HTML comments: `html_comment`
+- HTML attributes (`alt`, `title`, `aria-*`, `data-*`, custom attributes): `alt_aria`, `data_attr`
+- Script string literals: `script_literal`
+- Meta tags and Open Graph metadata: `meta_tag`, `open_graph`
+- JSON-LD structured data: `json_ld`
+- `robots.txt` and `llms.txt` overrides: `robots_llms`
+- HTTP response headers: `http_header`
+- `noscript` and `iframe srcdoc` fallback content: `noscript`
+- Inline styles with embedded instructions: `inline_style`
+- Tool descriptions, tool results and tool errors: `tool_description`, `tool_result`, `tool_error`
+- Governance files, memory entries and skill frontmatter: `governance_file`, `memory_entry`, `skill_frontmatter`
+
+The schema accepts 20 `surface_types` values: the 18 above, and `http_body` and `tls_cert`, which were added for the exposure category to match live service responses.
 
 Where it stops today: no shipped signature yet declares `json_ld`, `open_graph`, `noscript`, `inline_style`, `tool_description`, `tool_result`, `tool_error`, `governance_file`, `memory_entry` or `skill_frontmatter` in its `surface_types`; the schema accepts each of these values.
 
